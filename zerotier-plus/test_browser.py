@@ -28,6 +28,8 @@ class Browser(lab.Plugin):
             def do_GET(self):
                 if self.path=='/Module_ztplus.asp':
                     self.reply('text/html; charset=utf-8',(root/'koolshare/webs/Module_ztplus.asp').read_bytes())
+                elif self.path=='/Module_Softcenter.asp':
+                    self.reply('text/html',b'<main id="software-center">Software Center</main>')
                 elif self.path=='/state.js':
                     # Match RT-AC86U state.js: it requires Loading before menu rendering,
                     # then invokes a GLOBAL menu_hook rather than the function argument.
@@ -39,8 +41,15 @@ class Browser(lab.Plugin):
                         document.getElementById('Loading').innerHTML = '<div id="loadingBlock"></div>';
                         if(typeof menu_hook !== 'function') throw Error('missing menu hook');
                         menu_hook();
-                        document.getElementById('mainMenu').textContent='ASUS';
-                        document.getElementById('tabMenu').textContent=tabtitle[0][1];
+                        // state.js uses the first visible tab's title as the sidebar destination.
+                        var menu=document.createElement('div');
+                        menu.className='menu menuClicked';
+                        menu.title=tablink[0][1];
+                        menu.innerHTML='<span class="menu_Icon menu_Softcenter"></span>Software Center';
+                        menu.onclick=function(){location.href=this.title;};
+                        document.getElementById('mainMenu').appendChild(menu);
+                        var active=tablink[0].indexOf(location.pathname.slice(1));
+                        document.getElementById('tabMenu').textContent=tabtitle[0][active];
                     }""")
                 elif self.path in ['/index_style.css','/form_style.css','/css/element.css','/res/softcenter.css']:
                     # Optional static styles from a local firmware copy. Never package them.
@@ -102,7 +111,8 @@ class Browser(lab.Plugin):
             cdp('Page.navigate',url='http://127.0.0.1:%d/Module_ztplus.asp'%server.server_port)
             wait(lambda:js("document.querySelector('#result')?.textContent==='状态已更新'"))
             self.assertTrue(js("!!document.querySelector('#Loading #loadingBlock')"))
-            self.assertTrue(js("document.querySelector('#tabMenu').textContent==='ZeroTier Plus'"))
+            self.assertEqual(js("document.querySelector('#mainMenu .menu_Softcenter').closest('.menu').title"),'Module_Softcenter.asp')
+            self.assertIn('ZeroTier Plus',js("document.querySelector('#tabMenu').textContent"))
             self.assertEqual(js("getComputedStyle(document.querySelector('.navigation dd')).display"),'none')
             self.assertEqual(js("getComputedStyle(document.querySelector('.titlebtn')).float"),'left')
             self.assertEqual(js("getComputedStyle(document.querySelector('#Loading')).visibility"),'hidden')
@@ -162,7 +172,27 @@ class Browser(lab.Plugin):
                     self.assertIn('本机',js("document.querySelector('#managedRoutes').textContent"))
             click('stop');wait(lambda:js("!document.getElementById('start').disabled"))
             self.assertEqual(calls,['status','migrate','status','start','status','status','stop','status'])
-            print('Chrome: 375/768/1280, five tabs; controller calls:',calls)
+            # Start from a direct URL each time (no browser history dependency).
+            before=len(calls)
+            for width in (375,768,1280):
+                cdp('Emulation.setDeviceMetricsOverride',width=width,height=1100,deviceScaleFactor=1,mobile=False)
+                for sidebar in (True,False):
+                    click('tab-routes')
+                    if sidebar and not js("document.getElementById('mainMenu').offsetWidth"):
+                        click('ztpMenuToggle')
+                    target=("document.querySelector('#mainMenu .menu_Softcenter').closest('.menu')" if sidebar
+                            else "document.querySelector('#ztplus header a')")
+                    self.assertTrue(js(f'!!{target}?.offsetWidth'),(width,sidebar))
+                    self.assertEqual(js(f'{target}.'+('title' if sidebar else 'pathname')).lstrip('/'),'Module_Softcenter.asp')
+                    x,y=js(f"""(()=>{{const node={target}; node.scrollIntoView({{block:'center'}});
+                        const r=node.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];}})()""")
+                    for kind in ('mousePressed','mouseReleased'):
+                        cdp('Input.dispatchMouseEvent',type=kind,x=x,y=y,button='left',clickCount=1)
+                    wait(lambda:js("location.pathname==='/Module_Softcenter.asp' && !!document.getElementById('software-center')"))
+                    cdp('Page.navigate',url='http://127.0.0.1:%d/Module_ztplus.asp'%server.server_port)
+                    wait(lambda:js("document.querySelector('#result')?.textContent==='状态已更新'"))
+            self.assertEqual(calls[before:],['status']*6)
+            print('Chrome: 375/768/1280, five tabs, sidebar and header navigation; controller calls:',calls)
 
 
 if __name__=='__main__':

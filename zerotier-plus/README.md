@@ -1,10 +1,12 @@
-# ZeroTier Plus 0.1.1 · RT-AC86U / Koolcenter HND
+# ZeroTier Plus 0.1.2 · RT-AC86U / Koolcenter HND
 
-独立插件 `ztplus`，内含 [ZeroTier 1.16.2 R2](../zerotier/)。0.1.1 修复华硕导航和语言菜单布局，增加对等节点直连地址与可见公网 IP、路由表和桥接状态。**已在 RT-AC86U（Koolcenter 1.9.67）通过 SSH 执行包内安装脚本，从标准 0.1.0 原地升级到 0.1.1**，核心进程未重启，身份与配置保留，网络在线。浏览器自动化使用模拟固件环境，未在实机浏览器中完整验证手动上传流程及最终视觉效果。构建和发布不会连接路由器。
+独立插件 `ztplus`，内含 [ZeroTier 1.16.2 R2](../zerotier/)。0.1.2 修复左侧「软件中心」重复打开插件的问题，并在「刷新状态」旁增加「← 返回软件中心」。两个入口都指向 `/Module_Softcenter.asp`，无需浏览器历史记录。
+
+0.1.1 修复华硕导航和语言菜单布局，增加对等节点直连地址与可见公网 IP、路由表和桥接状态。**已在 RT-AC86U（Koolcenter 1.9.67）通过 SSH 执行包内安装脚本，从标准 0.1.0 原地升级到 0.1.1**，核心进程未重启，身份与配置保留，网络在线。浏览器自动化使用模拟固件环境，未在实机浏览器中完整验证手动上传流程及最终视觉效果。构建和发布不会连接路由器。
 
 ## 下载安装
 
-在 [Releases](https://github.com/yufeiyohi/ac86u-plugins/releases) → **Assets** 下载 `ztplus_0.1.1_hnd.tar.gz`，核对同名 `.sha256`。在局域网打开 Koolcenter → 软件中心 → 离线安装，选择原始 **`.tar.gz`**，不解压，不选 Source code、校验文件或独立 R2 归档。升级前确保有备份和备用管理通道。升级后强制刷新页面，核对插件版本、节点、网络及路由。已迁移的 Plus 不需要重新安装原插件或再次迁移。
+在 [Releases](https://github.com/yufeiyohi/ac86u-plugins/releases) → **Assets** 下载对应版本的 `ztplus_<版本>_hnd.tar.gz`，核对同名 `.sha256`。在局域网打开 Koolcenter → 软件中心 → 离线安装，选择原始 **`.tar.gz`**，不解压，不选 Source code、校验文件或独立 R2 归档。升级前确保有备份和备用管理通道。升级后强制刷新页面，核对插件版本、节点、网络及路由。已迁移的 Plus 不需要重新安装原插件或再次迁移。
 
 ## 行为与限制
 
@@ -41,8 +43,8 @@ unshare -mnfp --mount-proc --kill-child python3 -B test_firewall.py
 unshare -mnfp --mount-proc --kill-child python3 -B test_browser.py
 ```
 
-- `build.sh` 复用已校验的 R2 工作树、Bootlin musl GCC、上游 World 头文件、`Utils.o` 和 nlohmann/json。`package.py` 钉住 R2 二进制 SHA256、白名单打包并拒绝覆盖已有输出。默认 `dist/ztplus_0.1.1_hnd.tar.gz`；新产物请指定未使用的第二参数路径或先将已有候选版归档到安全位置。同版本验证脚本默认读取 `dist` 中的标准文件名。
-- `test_plugin.py` 使用新生成的测试节点、Planet、Moon 和隔离 TAP。安装脚本在 chroot 中执行；测试替换 `uname`、固件工具和回调、用 QEMU 包装 ARM 控制器并更新测试副本的控制器校验。原生子进程代理负责转发信号给 QEMU 中的包内 R2，代理的 RSS 不代表路由器的内存。仅测试副本使用这些适配，不改系统 binfmt。`test_browser.py` 模拟固件菜单初始化（含 `Loading` 与全局 `menu_hook`）和 HTTP 桥，转发到实际插件脚本。可选 `ZTP_ASUS_CSS` 指向本地测试目录内的 `index_style.css`、`form_style.css`、`element.css`、`softcenter.css`（平铺，不提交、不随包分发），验证语言下拉、导航分栏和五个标签。测试不能替代完整固件 JS 和真实浏览器验收。`test_firewall.py` 单独在新网络命名空间用真实内核 iptables、两端 veth 和 ICMP 检验规则、转发、NAT 及清理，要求测试命名空间 IPv4 转发已打开。该测试不模拟华硕硬件加速。
+- `build.sh` 复用已校验的 R2 工作树、Bootlin musl GCC、上游 World 头文件、`Utils.o` 和 nlohmann/json。`package.py` 钉住 R2 二进制 SHA256、白名单打包并拒绝覆盖已有输出。默认 `dist/ztplus_0.1.2_hnd.tar.gz`；新产物请指定未使用的第二参数路径或先将已有候选版归档到安全位置。同版本验证脚本默认读取 `dist` 中的标准文件名。
+- `test_plugin.py` 使用新生成的测试节点、Planet、Moon 和隔离 TAP。安装脚本在 chroot 中执行；测试替换 `uname`、固件工具和回调、用 QEMU 包装 ARM 控制器并更新测试副本的控制器校验。原生子进程代理负责转发信号给 QEMU 中的包内 R2，代理的 RSS 不代表路由器的内存。仅测试副本使用这些适配，不改系统 binfmt。`test_browser.py` 模拟固件菜单初始化（含 `Loading` 与全局 `menu_hook`）和 HTTP 桥，转发到实际插件脚本。可选 `ZTP_ASUS_CSS` 指向本地测试目录内的 `index_style.css`、`form_style.css`、`element.css`、`softcenter.css`（平铺，不提交、不随包分发），验证语言下拉、导航分栏、五个标签以及侧栏和顶部按钮返回软件中心的行为。测试不能替代完整固件 JS 和真实浏览器验收。`test_firewall.py` 单独在新网络命名空间用真实内核 iptables、两端 veth 和 ICMP 检验规则、转发、NAT 及清理，要求测试命名空间 IPv4 转发已打开。该测试不模拟华硕硬件加速。
 - 包中 `source/` 附 R2 补丁和来源说明，许可见 `licenses/`。原版软件中心代码和设备配置不打包。
 
 ## 发布规范
@@ -54,7 +56,7 @@ unshare -mnfp --mount-proc --kill-child python3 -B test_browser.py
 ## 经授权后的设备验收与回退
 
 1. 用 LAN 管理通道，全程留有替代访问方式。先检查系统、软件中心、JFFS 空间（安装器要求至少 5 MiB 可用，还需预留备份及核心升级空间）、`cru`、`dbus`、`curl`、`/usr/sbin/openssl`、TUN、旧版开关和 9993 占用。核对完整安装包的 SHA256 后，按上文步骤安装。
-2. **已有 Plus：** 标准 0.1.0 可直接升级，标准 0.1.1 可重复安装，无需先卸载。安装器校验管理程序、页面、核心和脚本，在持锁期间仅替换管理程序及页面并更新版本记录，不改运行状态和网络设置。替换途中出错会尝试恢复旧程序和页面。非标准核心、改动过的文件或未知版本会拒绝覆盖；若异常中断后遗留 `/koolshare/.ztplus-install`，请先核查版本、暂存文件和备份，不要强行覆盖。
+2. **已有 Plus：** 标准 0.1.0 和 0.1.1 可直接升级至 0.1.2，标准 0.1.2 可重复安装，无需先卸载。安装器校验管理程序、页面、核心和脚本，在持锁期间仅替换管理程序及页面并更新版本记录，不改运行状态和网络设置。替换途中出错会尝试恢复旧程序和页面。非标准核心、改动过的文件或未知版本会拒绝覆盖；若异常中断后遗留 `/koolshare/.ztplus-install`，请先核查版本、暂存文件和备份，不要强行覆盖。
 
    **首次迁移：** 确认新插件安装后未启用。停用旧版且确认进程退出后，在「迁移与维护」首次导入，核对身份，再创建独立快照。保持开机、异常恢复和转发关闭，手动启动验证节点、地址、网络、Planet/Moon、管理监听与实际双向通信。其余开关分步验收，重启、NAT 和故障注入需另行确认。
 3. 回退时先关闭 Plus 自启、关闭其 LAN 规则、停止并确认进程和端口释放，再决定是否恢复原版。原版存在已知不稳定记录，不能自动拉起。卸载仅移除 Plus 应用、菜单和启动项，保留私有配置和备份。若异常断电后存在 `.previous` 目录，先停机核对副本，不要直接删除或再次迁移。

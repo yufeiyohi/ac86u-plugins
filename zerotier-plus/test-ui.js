@@ -26,7 +26,7 @@ function setup() {
   const c = {document:{getElementById:id=>nodes[id],createElement:()=>new Element()}, XMLHttpRequest:XHR,
     FormData:class { constructor(){this.entries=[];} append(...a){this.entries.push(a);} },
     confirm:s=>{confirmations.push(s);return c.allowConfirm;}, allowConfirm:true,
-    Math, JSON, Uint8Array, tabtitle:[[]],tablink:[[]],show_menu:()=>{c.menu=true;if(c.menu_hook)c.menu_hook();}, window:null};
+    Math, JSON, Uint8Array, tabtitle:[''],tablink:[''],show_menu:()=>{c.menu=true;if(c.menu_hook)c.menu_hook();}, window:null};
   c.window=c;
   vm.createContext(c);
   for (const m of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) if(m[1].trim()) vm.runInContext(m[1],c);
@@ -39,7 +39,7 @@ test('ASUS shell, scoped offline UI and exact status API',()=>{
  const h=setup();
  for(const src of ['/js/jquery.js','/state.js','/general.js','/popup.js','/help.js','/validator.js','/res/softcenter.js','/index_style.css']) assert.ok(h.html.includes(src));
  for(const id of ['app','TopBanner','mainMenu','subMenu','tabMenu','footer']) assert.ok(h.nodes[id]);
- assert.match(h.html,/skin="ASUSWRT"/); assert.ok(h.c.menu); assert.equal(h.c.tablink[0][1],'Module_ztplus.asp');
+ assert.match(h.html,/skin="ASUSWRT"/); assert.ok(h.c.menu); assert.ok(h.c.tablink[0].includes('Module_ztplus.asp'));
  const r=h.requests[0], b=JSON.parse(r.body);
  assert.equal(r.method,'POST');assert.equal(r.url,'/_api/');assert.equal(r.headers['Content-Type'],'application/x-www-form-urlencoded');
  assert.equal(b.method,'ztplus_config');assert.deepEqual(b.params,['status']);assert.equal(b.fields,'');assert.ok(Number.isInteger(b.id)&&b.id>0&&b.id<=99999999);
@@ -131,8 +131,23 @@ test('firmware has a real Loading target, native columns, dropdown stylesheet an
  const h=setup();
  for (const src of ['/form_style.css','/css/element.css','/res/softcenter.css']) assert.ok(h.html.includes('href="'+src+'"'),src);
  assert.ok(h.nodes.Loading);assert.match(h.html,/<table[^>]*class="content"[\s\S]+id="mainMenu"[\s\S]+<\/td>[\s\S]+id="tabMenu" class="submenuBlock"[\s\S]+<main id="ztplus"/);
- h.c.tabtitle=[['previous']];h.c.tablink=[['previous']];h.c.menu_hook();
- assert.equal(h.c.tabtitle[0][1],'ZeroTier Plus');assert.equal(h.c.tablink[0][1],'Module_ztplus.asp');
+ h.c.tabtitle=[''];h.c.tablink=[''];h.c.menu_hook();
+ const index=h.c.tablink[0].indexOf('Module_ztplus.asp');
+ assert.ok(index>0);assert.equal(h.c.tabtitle[0][index],'ZeroTier Plus');
+});
+test('ASUS sidebar uses the first menu entry, even after rebuilding the plugin tabs',()=>{
+ const h=setup();
+ for(let i=0;i<2;i++) {
+   assert.equal(h.c.tablink[0][1],'Module_Softcenter.asp');
+   assert.equal(h.c.tabtitle[0][1],'软件中心');
+   assert.equal(h.c.tablink[0].filter(url=>url==='Module_ztplus.asp').length,1);
+   h.c.menu_hook();
+ }
+});
+test('header links directly to the software center without history or a status response',()=>{
+ const h=setup();h.c.ZT.refresh();
+ const header=h.html.match(/<header\b[^>]*>([\s\S]*?)<\/header>/)[1];
+ assert.match(header,/<a\b[^>]*href="\/Module_Softcenter\.asp"[^>]*>[^<]*返回软件中心<\/a>/);
 });
 test('public IP and preferred physical endpoint are distinct; relay has no made-up IP',()=>{
  const h=setup();h.set({peers:[{id:'abc1234567',role:'LEAF',link:'DIRECT',latency:1,publicIp:'8.8.4.4',endpoint:'192.168.1.2:9993'},

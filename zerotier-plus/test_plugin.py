@@ -196,7 +196,7 @@ int main(int argc,char **argv){
         self.assertEqual((self.root/'db/softcenter_module_ztplus_install').read_text().strip(),'1')
         self.assertFalse(self.ctl('status')['running'])
 
-    def upgrade_fixture(self):
+    def upgrade_fixture(self, previous='0.1.0'):
         # These builds of static BusyBox need a standalone flock applet.
         if not (self.root/'bin/flock').exists():
             run('cc','-Os','-static','-x','c','-','-o',self.root/'bin/flock',input="""
@@ -208,7 +208,7 @@ int main(int n,char **v){return n!=3 || flock(atoi(v[2]), LOCK_EX|LOCK_NB)!=0;}
         for name in ('ztplus-one','core.sum'):
             shutil.copy2(self.root/'tmp/ztplus/app'/name,self.k/'ztplus'/name)
         self.version=self.root/'db/softcenter_module_ztplus_version'
-        self.version.write_text('0.1.0')
+        self.version.write_text(previous)
         (self.root/'db/ztplus_enable').write_text('1')
         self.app=self.k/'ztplus'
         self.page=self.k/'webs/Module_ztplus.asp'
@@ -217,8 +217,13 @@ int main(int n,char **v){return n!=3 || flock(atoi(v[2]), LOCK_EX|LOCK_NB)!=0;}
         script=self.installer.read_text()
         self.addCleanup(self.installer.write_text,script)
         # Supply a stand-in previous build without distributing old binaries.
-        for path,digest in [(self.control,'de899a9d682f6669dca63c219ab39e918a10287a86967a65992e97a6ced40dba'),
-                            (self.page,'4fdcb118209da01ff84618a03fa1ab2af4b18b02d832073284758051eeeb4f1b')]:
+        digests={
+            '0.1.0':('de899a9d682f6669dca63c219ab39e918a10287a86967a65992e97a6ced40dba',
+                     '4fdcb118209da01ff84618a03fa1ab2af4b18b02d832073284758051eeeb4f1b'),
+            '0.1.1':('c0955aa6fe2b23952e3eeb8cd98a97ef9204c2503e90091494543594aea7468a',
+                     '048c8920b8b0da98ce9789764207ae9bd1628448596747c86ef4f76ced0a0ae1'),
+        }
+        for path,digest in zip((self.control,self.page),digests[previous]):
             path.write_bytes(path.read_bytes()+b'\n# previous build\n')
             script=script.replace(digest,hashlib.sha256(path.read_bytes()).hexdigest())
         self.installer.write_text(script)
@@ -233,7 +238,13 @@ int main(int n,char **v){return n!=3 || flock(atoi(v[2]), LOCK_EX|LOCK_NB)!=0;}
         self.assertFalse((self.root/'iptables').exists())
 
     def test_offline_upgrade(self):
-        self.upgrade_fixture()
+        self.check_upgrade('0.1.0')
+
+    def test_offline_upgrade_from_011(self):
+        self.check_upgrade('0.1.1')
+
+    def check_upgrade(self,previous):
+        self.upgrade_fixture(previous)
         for _ in range(2):
             self.version.unlink()  # Koolcenter clears the DB version before invoking install.sh.
             self.call('/tmp/ztplus/install.sh')

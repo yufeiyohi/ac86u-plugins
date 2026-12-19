@@ -57,6 +57,8 @@ upgrade() {
     case "$old_ctl" in
         de899a9d682f6669dca63c219ab39e918a10287a86967a65992e97a6ced40dba)
             previous=0.1.0; old_web=4fdcb118209da01ff84618a03fa1ab2af4b18b02d832073284758051eeeb4f1b;;
+        c0955aa6fe2b23952e3eeb8cd98a97ef9204c2503e90091494543594aea7468a)
+            previous=0.1.1; old_web=048c8920b8b0da98ce9789764207ae9bd1628448596747c86ef4f76ced0a0ae1;;
         @CTL@) previous=@VERSION@; old_web=@WEB@;;
         *) fail '未知管理程序版本，拒绝覆盖';;
     esac
