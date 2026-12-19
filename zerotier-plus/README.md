@@ -1,0 +1,61 @@
+# ZeroTier Plus 0.1.1 · RT-AC86U / Koolcenter HND
+
+独立插件 `ztplus`，内含 [ZeroTier 1.16.2 R2](../zerotier/)。0.1.1 修复华硕导航和语言菜单布局，增加对等节点直连地址与可见公网 IP、路由表和桥接状态。**已在 RT-AC86U（Koolcenter 1.9.67）通过 SSH 执行包内安装脚本，从标准 0.1.0 原地升级到 0.1.1**，核心进程未重启，身份与配置保留，网络在线。浏览器自动化使用模拟固件环境，未在实机浏览器中完整验证手动上传流程及最终视觉效果。构建和发布不会连接路由器。
+
+## 下载安装
+
+在 [Releases](https://github.com/yufeiyohi/ac86u-plugins/releases) → **Assets** 下载 `ztplus_0.1.1_hnd.tar.gz`，核对同名 `.sha256`。在局域网打开 Koolcenter → 软件中心 → 离线安装，选择原始 **`.tar.gz`**，不解压，不选 Source code、校验文件或独立 R2 归档。升级前确保有备份和备用管理通道。升级后强制刷新页面，核对插件版本、节点、网络及路由。已迁移的 Plus 不需要重新安装原插件或再次迁移。
+
+## 行为与限制
+
+- 目标为 RT-AC86U、aarch64、HND 软件中心，现有 ZeroTier 插件 1.5.2 / 1.5.3 的迁移场景。不是全新节点向导。原版与 Plus 可同时保留，但不可同时运行。首次安装本身不导入、不启动，不默认开启守护、自启或 LAN 转发。重新安装保留旧的 Plus 配置，**包括原来保存的开机设置**。
+- `/koolshare/ztplus` 放短时运行的静态 ARM64 控制程序 `ctl` 和独立核心 `ztplus-one`；`/koolshare/configs/ztplus` 是私有数据（目录 0700），`home`、`backup` 分离。`/tmp/.ztplus` 仅存运行意图、限频及规则状态。Web 入口为 `Module_ztplus.asp`，`ztplus_config` 只接受数字回调 ID 和单条白名单命令。依赖固件管理界面的鉴权，**不要向公网开放管理页**。
+- 首次迁移仅读取原插件 `/koolshare/configs/zerotier-one`，复制身份、Planet、`moons.d/*.moon`、网络加入文件及安全的网络本地设置。不复制 API Token、PID、端口、缓存、控制器或插件脚本。新 Token 由核心在本机生成。记录原始公有身份和 Planet 供比对与恢复。源目录存在自定义 `local.conf`、意外软链接或开启默认路由/全局路由/DNS 的网络设置时拒绝迁移。Plus 使用 `portMappingEnabled=false`，不改系统 overcommit、Swap、DNS 或全局转发开关。加入受信网络仍可能接受其管理的私网路由。
+- 进程操作加排他锁。启动前检查原开关、现有实例、身份、核心校验、端口、TUN。用绝对路径、独立 home 和 `-p9993` 启动；读取 `/proc` 校验可执行文件和完整参数，不向迁移的 PID 文件或同名进程群发信号。仅用 TERM 停机。R2 TCP 管理接口仅回环，UDP 仍用于组网。旧插件不是本插件控制的服务；若用户另行打开原版，Plus 在下次巡检检测到冲突会停止自身，不能拦截从外部强行启动的原版。
+- `S97ztplus.sh` 处理开机、关机，`N97ztplus.sh` 处理 NAT 重建。启动时通过 `cru` 注册每分钟的短时任务，无常驻管理服务。只有明确启用恢复且服务应运行、进程已消失时才重试，15 分钟最多 3 次，随后锁定到人工复位或手动启动。不会因海外丢包、节点 OFFLINE、RELAY、延迟或单次 CLI 失败重启。手动停止撤销本轮运行意图；若不希望下次开机恢复，另行关闭开机启动。
+- Web 提供运行概览、网络与 LAN、路由表、Moon / Planet、迁移与维护。按需查询状态，最多展示 128 个对等节点。`CommitLimit - Committed_AS` 是承诺额度余量，不是物理空闲内存。ONLINE、DIRECT、CLI 成功都不保证业务可达。`orbit` 仅表示请求被接受，未取得世界定义前可能还不在 `listmoons` 中。1.16.2 的 `/moon/{id}` 只支持 10 位十六进制字符串；16 位文件 ID 必须以前 6 位零补齐，插件调用 CLI 时去掉这 6 位。
+- 仅在停机后上传可信的 Planet 或 Moon 二进制（不是 JSON、私钥或密钥包）。由上游 World 解析器验证类型与结构，**不能凭文件结构验证新信任根的来源**。World 经软件中心的 `/_upload` 临时区传入，处理后移除临时文件。可单独恢复迁移时的 Planet。快照在停机时创建，本地只保留一份，包含身份私钥及 Plus 设置，不含运行期令牌和程序。新快照覆盖旧快照，恢复后不自动启动。请另行做好可信的离机备份；不得上传私钥到聊天、代码库或 Web 下载目录。
+- IPv4 转发仅针对一个状态 OK、具备 IPv4 前缀（/8–/30）的网络，使用首个 IPv4 子网和当前 `br0` LAN 子网。拒绝重叠网段，要求固件已启用 `ip_forward`。路由模式保留源地址且需要回程路由；NAT 模式额外对该源网段到 LAN 做 MASQUERADE。需信任该网络成员并配置控制器端 LAN 路由。`ZTP_FWD`、`ZTP_NAT` 是保留链名，依赖固件 iptables 的 `-S`、`-C`、state 和 MASQUERADE。关闭只移除 Plus 的规则，**不阻断固件本已允许的访问**。不添加到 INPUT 的规则，不开放 TCP 9993，不修改默认策略。页面的规则标志表示上次应用情况，不等于实时流量检测。
+
+## 查看地址、路由与桥接
+
+- 「运行概览 → 对等节点」的**当前直连地址**是 R2 首选活跃路径的物理 IP 和端口（IPv6 用方括号）；**公网 IP** 是活跃路径中可见的公网候选，优先首选路径，其次取其他活跃路径中的一个。它不保证从公网可达，可能被多台主机共用。中继、过期或未观测到的地址显示 `—`。节点 ID 才是稳定标识；`listpeers` 不提供可靠的对端虚拟 IP/主机名映射，不查询外部服务或控制器。
+- 「路由表」分别显示 `listnetworks` 中的管理路由与 `ip -4/-6 route show table main` 的只读快照。标注经本机的管理路由和主表中的重复目标；不推断最终选路，不包含其他策略表。每次刷新最多展示 128 条管理路由，主表按地址族各最多 128 行、12 KiB，超限提示截断。读取失败与空表分别提示，核心停止时仍可查看主表。地址和路由含网络拓扑，分享截图前请脱敏。
+- 「网络与 LAN」分别展示控制器 `bridge` 授权和本机接口在 `br0` 的成员状态。Active Bridge 允许转发其他 MAC 的以太网帧，不代表已建立 Linux 网桥。Plus 不执行二层桥接。三层访问需在远端有经此节点到 LAN 的路由；回程经过本机时优先路由模式，无法设置回程时才考虑 NAT。关闭仅撤销 Plus 规则，不会覆盖固件策略。
+
+## 构建与验证
+
+Linux 构建机需要上级 `zerotier/` 说明中的工具链、Python 3.12+、Pillow、Node.js、静态 BusyBox、支持静态链接的宿主 GCC、iptables、iproute2 和 util-linux。浏览器测试另需 Chrome / Chromium、Python `websockets`。只在支持独立挂载、PID、网络命名空间和 `/dev/net/tun` 的隔离测试机上运行；浏览器在无外网的临时命名空间内使用本地测试页。不要在生产路由器执行构建或测试命令。
+
+```sh
+# 从仓库根目录执行。也可以直接复用已完成 R2 构建的绝对工作目录。
+work=$(mktemp -d)
+sh zerotier/build.sh "$work"
+cd zerotier-plus
+sh build.sh "$work"
+python3 -B test_package.py
+node --test test-ui.js
+export QEMU=/usr/bin/qemu-aarch64-static
+unshare -mnfp --mount-proc --kill-child python3 -B test_plugin.py
+unshare -mnfp --mount-proc --kill-child python3 -B test_firewall.py
+unshare -mnfp --mount-proc --kill-child python3 -B test_browser.py
+```
+
+- `build.sh` 复用已校验的 R2 工作树、Bootlin musl GCC、上游 World 头文件、`Utils.o` 和 nlohmann/json。`package.py` 钉住 R2 二进制 SHA256、白名单打包并拒绝覆盖已有输出。默认 `dist/ztplus_0.1.1_hnd.tar.gz`；新产物请指定未使用的第二参数路径或先将已有候选版归档到安全位置。同版本验证脚本默认读取 `dist` 中的标准文件名。
+- `test_plugin.py` 使用新生成的测试节点、Planet、Moon 和隔离 TAP。安装脚本在 chroot 中执行；测试替换 `uname`、固件工具和回调、用 QEMU 包装 ARM 控制器并更新测试副本的控制器校验。原生子进程代理负责转发信号给 QEMU 中的包内 R2，代理的 RSS 不代表路由器的内存。仅测试副本使用这些适配，不改系统 binfmt。`test_browser.py` 模拟固件菜单初始化（含 `Loading` 与全局 `menu_hook`）和 HTTP 桥，转发到实际插件脚本。可选 `ZTP_ASUS_CSS` 指向本地测试目录内的 `index_style.css`、`form_style.css`、`element.css`、`softcenter.css`（平铺，不提交、不随包分发），验证语言下拉、导航分栏和五个标签。测试不能替代完整固件 JS 和真实浏览器验收。`test_firewall.py` 单独在新网络命名空间用真实内核 iptables、两端 veth 和 ICMP 检验规则、转发、NAT 及清理，要求测试命名空间 IPv4 转发已打开。该测试不模拟华硕硬件加速。
+- 包中 `source/` 附 R2 补丁和来源说明，许可见 `licenses/`。原版软件中心代码和设备配置不打包。
+
+## 发布规范
+
+每次上传新版 Plus 源码到 GitHub 后，同步将**同一提交对应的已测试离线安装包和 SHA256 文件**放到 GitHub Releases。不要提交 `build/`、`dist/` 或设备数据。发布前递增版本，核对上个发行包的管理程序与页面哈希、核心和脚本兼容性，用新旧包验证升级与失败回退，并执行上述测试。
+
+在 `zerotier-plus/` 目录中执行 `sh release.sh --check` 预览标签和摘要。推送源码分支并创建 PR 后，用 `sh release.sh --publish /绝对路径/发布说明.md` 发布。脚本要求工作树干净、远端分支指向本地提交且标签不存在；检查打包结果，创建 `ztplus-v<版本>`，下载两份附件并与本地逐字节比对。若发布中断，先核查远端标签与附件，不覆盖已有版本。此流程不自动合并 PR，不在路由器上自动更新。
+
+## 经授权后的设备验收与回退
+
+1. 用 LAN 管理通道，全程留有替代访问方式。先检查系统、软件中心、JFFS 空间（安装器要求至少 5 MiB 可用，还需预留备份及核心升级空间）、`cru`、`dbus`、`curl`、`/usr/sbin/openssl`、TUN、旧版开关和 9993 占用。核对完整安装包的 SHA256 后，按上文步骤安装。
+2. **已有 Plus：** 标准 0.1.0 可直接升级，标准 0.1.1 可重复安装，无需先卸载。安装器校验管理程序、页面、核心和脚本，在持锁期间仅替换管理程序及页面并更新版本记录，不改运行状态和网络设置。替换途中出错会尝试恢复旧程序和页面。非标准核心、改动过的文件或未知版本会拒绝覆盖；若异常中断后遗留 `/koolshare/.ztplus-install`，请先核查版本、暂存文件和备份，不要强行覆盖。
+
+   **首次迁移：** 确认新插件安装后未启用。停用旧版且确认进程退出后，在「迁移与维护」首次导入，核对身份，再创建独立快照。保持开机、异常恢复和转发关闭，手动启动验证节点、地址、网络、Planet/Moon、管理监听与实际双向通信。其余开关分步验收，重启、NAT 和故障注入需另行确认。
+3. 回退时先关闭 Plus 自启、关闭其 LAN 规则、停止并确认进程和端口释放，再决定是否恢复原版。原版存在已知不稳定记录，不能自动拉起。卸载仅移除 Plus 应用、菜单和启动项，保留私有配置和备份。若异常断电后存在 `.previous` 目录，先停机核对副本，不要直接删除或再次迁移。
+4. 核心升级不经过 Web。仅管理员通过 LAN SSH 把**独立核验过、保持 R2 管理接口安全约束的兼容 ARM64 程序**放在私有路径 `/koolshare/ztplus/candidate`。停机后用 `/koolshare/ztplus/ctl core-update:<可信来源给出的64位小写SHA256>`，回退用 `/koolshare/ztplus/ctl core-rollback`。保留上一个核心。校验和版本检查不构成发布者认证，禁止执行未知来源的候选文件。能力测试使用测试替身验证切换，不代表另一个真实版本已验证。
