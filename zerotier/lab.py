@@ -64,8 +64,9 @@ class Node:
         # Test inside a fresh network namespace, with no access to external networks.
         # Do not drop into the build host's zerotier-one account under a private temp dir.
         self.proc=sp.Popen([*self.ns,*self.q,self.bin/'zerotier-one','-U','-p9993',self.home],env=self.env,stdin=sp.DEVNULL,stdout=sp.DEVNULL)
+        proc = self.proc
         def up():
-            if self.proc.poll() is not None:raise SystemExit(f'node exited {self.proc.returncode}')
+            if proc.poll() is not None:raise SystemExit(f'node exited {proc.returncode}')
             status=self.cli('info')
             return status if status.startswith('200 info '+self.node+' '+self.version+' ') else None
         print(self.home.name, eventually(up),flush=True)
@@ -86,6 +87,7 @@ class Node:
         self.dev,self.ip=eventually(tap)
         print(self.home.name,'adhoc OK, TAP/IPv6 ready',self.dev,flush=True)
     def metrics(self):
+        assert self.proc is not None
         ini=Path(f'/proc/{self.proc.pid}/status').read_text().splitlines()
         print(self.home.name,'QEMU host process only',*[s for s in ini if s.startswith(('VmRSS:','Threads:'))])
     def ping(self,peer):

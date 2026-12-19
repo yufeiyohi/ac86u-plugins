@@ -1,0 +1,43 @@
+--- a/service/OneService.cpp
++++ b/service/OneService.cpp
+@@ -2632,5 +2632,5 @@
+ 		bool v4controlPlaneBound = false;
+ 		_controlPlane.set_address_family(AF_INET);
+-		if (_controlPlane.bind_to_port("0.0.0.0", _primaryPort)) {
++		if (_controlPlane.bind_to_port("127.0.0.1", _primaryPort)) {
+ 			_serverThread = std::thread([&] {
+ 				_serverThreadRunning = true;
+@@ -2645,5 +2645,5 @@
+ 		}
+ 		else {
+-			fprintf(stderr, "Error binding control plane to 0.0.0.0:%d\n", _primaryPort);
++			fprintf(stderr, "Error binding control plane to 127.0.0.1:%d\n", _primaryPort);
+ 			v4controlPlaneBound = false;
+ 		}
+@@ -2651,5 +2651,5 @@
+ 		bool v6controlPlaneBound = false;
+ 		_controlPlaneV6.set_address_family(AF_INET6);
+-		if (_controlPlaneV6.bind_to_port("::", _primaryPort)) {
++		if (_controlPlaneV6.bind_to_port("::1", _primaryPort)) {
+ 			_serverThreadV6 = std::thread([&] {
+ 				_serverThreadRunningV6 = true;
+@@ -2664,5 +2664,5 @@
+ 		}
+ 		else {
+-			fprintf(stderr, "Error binding control plane to [::]:%d\n", _primaryPort);
++			fprintf(stderr, "Error binding control plane to [::1]:%d\n", _primaryPort);
+ 			v6controlPlaneBound = false;
+ 		}
+@@ -4263,4 +4263,6 @@
+ 		if (tb) {
+ 			_phy.close(tb, false);
++			// Probe TCP on the same loopback address as HTTP; leave UDP unchanged.
++			in4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+ 			tb = _phy.tcpListen(reinterpret_cast<const struct sockaddr*>(&in4), (void*)0);
+ 			if (tb) {
+@@ -4276,4 +4278,5 @@
+ 		if (tb) {
+ 			_phy.close(tb, false);
++			in6.sin6_addr = in6addr_loopback;
+ 			tb = _phy.tcpListen(reinterpret_cast<const struct sockaddr*>(&in6), (void*)0);
+ 			if (tb) {

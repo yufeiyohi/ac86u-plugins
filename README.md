@@ -4,10 +4,10 @@
 
 | 目录 | 用途 | 适用范围 |
 |---|---|---|
-| [zerotier](zerotier/) | 从官方源码交叉编译的 ARM64 独立节点 | 1.16.2 R1 基线，用于对照；TCP 管理接口仍会监听所有地址，不建议直接部署 |
+| [zerotier](zerotier/) | 从官方源码交叉编译的 ARM64 独立节点 | 1.16.2 R2，管理接口限本机；UDP 通信保持上游逻辑。独立测试版，不是软件中心安装包 |
 | [zerotier-repair](zerotier-repair/) | 旧插件启停、状态与回滚脚本 | 仅 Koolcenter HND 1.5.2，**不适配 1.5.3**，不能用于安装新版核心 |
 
-新开发的 TCP 仅本机监听版本见 [R2 开发分支](https://github.com/yufeiyohi/ac86u-plugins/tree/feat/zerotier-r2/zerotier)。R1 和 R2 共用上游版本号，须通过构建标识或校验值区分。
+[R1 基线](https://github.com/yufeiyohi/ac86u-plugins/tree/0474ea1bd6f85ae63353a2cc3c3a0eab5a0a76ed/zerotier) 仅供对照。R1 和 R2 共用上游版本号，请通过 [R2 二进制校验值](zerotier/SHA256SUMS) 区分。
 
 ## 使用边界
 
