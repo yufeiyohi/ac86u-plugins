@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
-CORE_HASH = (HERE.parent/'zerotier/SHA256SUMS').read_text().split()[0]
+CORE = HERE/'core'
 VERSION = (HERE/'version').read_text().strip()
 PACKAGE = HERE/f'dist/ztplus_{VERSION}_hnd.tar.gz'
 
@@ -37,9 +37,17 @@ class Package(unittest.TestCase):
             self.assertIn(('v'+VERSION).encode(),content('webs/Module_ztplus.asp'))
             self.assertFalse(any(marker in content('app/ctl') for marker in (b'/root/', b'/home/', b'/.hermes/')),
                              'controller contains local build directory')
-            self.assertEqual(hashlib.sha256(content('app/ztplus-one')).hexdigest(), CORE_HASH)
-            self.assertEqual(content('app/core.sum').decode().strip(), CORE_HASH)
+            self.assertTrue(CORE.is_dir(), 'R2 build inputs must live inside the plugin')
+            core_hash = (CORE/'SHA256SUMS').read_text().split()[0]
+            self.assertEqual(hashlib.sha256(content('app/ztplus-one')).hexdigest(), core_hash)
+            self.assertEqual(content('app/core.sum').decode().strip(), core_hash)
             self.assertTrue(content('licenses/LICENSE-MPL.txt'))
+            for name in ('build.sh', 'loopback.patch'):
+                self.assertEqual(content('source/'+name), (CORE/name).read_bytes())
+            self.assertEqual(content('source/ZeroTier.md'), (CORE/'README.md').read_bytes())
+            for license_file in (CORE/'licenses').iterdir():
+                if license_file.is_file() and not license_file.name.startswith('.'):
+                    self.assertEqual(content('licenses/'+license_file.name), license_file.read_bytes())
             for f in ('app/ztplus-one', 'app/ctl'):
                 self.assertEqual(content(f)[:4], b'\x7fELF')
                 self.assertEqual(content(f)[18:20], b'\xb7\0')

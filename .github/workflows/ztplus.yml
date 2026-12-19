@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - '.github/workflows/ztplus.yml'
-      - 'zerotier/**'
       - 'zerotier-plus/**'
   workflow_dispatch:
   push:
@@ -70,8 +69,8 @@ jobs:
       - name: Cross-compile pinned ZeroTier R2 and the ARM64 controller
         run: |
           work="$RUNNER_TEMP/r2"
-          JOBS=2 sh zerotier/build.sh "$work"
-          sh zerotier/verify.sh "$work/out/zerotier-one"
+          JOBS=2 sh zerotier-plus/core/build.sh "$work"
+          sh zerotier-plus/core/verify.sh "$work/out/zerotier-one"
           sh zerotier-plus/build.sh "$work"
 
       - name: Test the package, upgrades, firewall and browser in isolation

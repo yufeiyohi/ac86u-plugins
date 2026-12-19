@@ -1,6 +1,6 @@
 # ZeroTier Plus 0.1.2 · RT-AC86U / Koolcenter HND
 
-独立插件 `ztplus`，内含 [ZeroTier 1.16.2 R2](../zerotier/)。0.1.2 修复左侧「软件中心」重复打开插件的问题，并在「刷新状态」旁增加「← 返回软件中心」。两个入口都指向 `/Module_Softcenter.asp`，无需浏览器历史记录。
+独立插件 `ztplus`，内含 ZeroTier 1.16.2 R2，无需另装核心。0.1.2 修复左侧「软件中心」重复打开插件的问题，并在「刷新状态」旁增加「← 返回软件中心」。两个入口都指向 `/Module_Softcenter.asp`，无需浏览器历史记录。
 
 0.1.1 修复华硕导航和语言菜单布局，增加对等节点直连地址与可见公网 IP、路由表和桥接状态。**已在 RT-AC86U（Koolcenter 1.9.67）通过 SSH 执行包内安装脚本，依次完成 0.1.0 → 0.1.1 → 0.1.2 原地升级**，核心进程未重启，身份与配置保留，网络在线。浏览器自动化使用模拟固件环境，未在实机浏览器中完整验证手动上传流程及最终视觉效果。构建和发布不会连接路由器。
 
@@ -27,12 +27,15 @@
 
 ## 构建与验证
 
-Linux 构建机需要上级 `zerotier/` 说明中的工具链、Python 3.12+、Pillow、Node.js、静态 BusyBox、支持静态链接的宿主 GCC、iptables、iproute2 和 util-linux。浏览器测试另需 Chrome / Chromium、Python `websockets`。只在支持独立挂载、PID、网络命名空间和 `/dev/net/tun` 的隔离测试机上运行；浏览器在无外网的临时命名空间内使用本地测试页。不要在生产路由器执行构建或测试命令。
+[core/](core/) 存放 R2 核心构建脚本、补丁、[校验值](core/SHA256SUMS)、许可和隔离测试，并非独立插件。`core/README.md` 是安装包随附的原始 R2 测试版说明，其中的旧仓库路径 `zerotier/` 现为 `zerotier-plus/core/`。构建插件请用下列命令。
+
+Linux 构建机需要 `core/build.sh` 使用的 Bootlin AArch64 musl 工具链、Python 3.12+、Pillow、Node.js、静态 BusyBox、支持静态链接的宿主 GCC、iptables、iproute2 和 util-linux。浏览器测试另需 Chrome / Chromium、Python `websockets`。只在支持独立挂载、PID、网络命名空间和 `/dev/net/tun` 的隔离测试机上运行；浏览器在无外网的临时命名空间内使用本地测试页。不要在生产路由器执行构建或测试命令。
 
 ```sh
 # 从仓库根目录执行。也可以直接复用已完成 R2 构建的绝对工作目录。
 work=$(mktemp -d)
-sh zerotier/build.sh "$work"
+sh zerotier-plus/core/build.sh "$work"
+sh zerotier-plus/core/verify.sh "$work/out/zerotier-one"
 cd zerotier-plus
 sh build.sh "$work"
 python3 -B test_package.py
