@@ -4,7 +4,7 @@
 
 | 目录 | 用途 | 适用范围 |
 |---|---|---|
-| [zerotier-plus](zerotier-plus/) | ZeroTier Plus 独立软件中心插件，使用 R2 核心 | RT-AC86U HND，已验证从标准 0.1.0 原地升级至 0.1.1；首次迁移需停用旧版 |
+| [zerotier-plus](zerotier-plus/) | ZeroTier Plus 独立软件中心插件，使用 R2 核心 | RT-AC86U HND，已验证 0.1.0 → 0.1.1 → 0.1.2 真机原地升级；首次迁移需停用旧版 |
 | [zerotier](zerotier/) | 从官方源码交叉编译的 ARM64 独立节点 | 1.16.2 R2，管理接口限本机；UDP 通信保持上游逻辑。独立测试版，不是软件中心安装包 |
 | [zerotier-repair](zerotier-repair/) | 旧插件启停、状态与回滚脚本 | 仅 Koolcenter HND 1.5.2，**不适配 1.5.3**，不能用于安装新版核心 |
 
@@ -13,6 +13,8 @@
 ## 下载和安装 ZeroTier Plus
 
 从 [GitHub Releases](https://github.com/yufeiyohi/ac86u-plugins/releases) 的 **Assets** 下载 `ztplus_<版本>_hnd.tar.gz`。核对同名 `.sha256` 后，打开 Koolcenter → 软件中心 → 离线安装，选择原始 `.tar.gz` 文件，不解压。不要选择 GitHub 自动生成的 Source code 压缩包。首次迁移和可直接升级的版本见 [安装说明](zerotier-plus/README.md)。
+
+维护者请看 [ZeroTier Plus 发布规范](zerotier-plus/README.md#发布规范)：PR 由 GitHub Actions 试编译，只有推送匹配版本的新 `ztplus-v*` 标签才会自动上传正式包及 SHA256 校验文件。
 
 ## 使用边界
 

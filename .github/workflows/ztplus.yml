@@ -1,0 +1,163 @@
+name: ZeroTier Plus · RT-AC86U HND
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ztplus.yml'
+      - 'zerotier/**'
+      - 'zerotier-plus/**'
+  workflow_dispatch:
+  push:
+    tags: ['ztplus-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name != 'push' || github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      bundle: ${{ steps.meta.outputs.bundle }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
+      source_sha: ${{ steps.meta.outputs.source_sha }}
+    steps:
+      - name: Require protected release tags before building
+        shell: bash
+        env:
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$REF_PROTECTED" != true ]]; then
+            echo "::error::Release tag is unprotected. Ask an administrator to enable separate ztplus-v* tag rulesets: maintainer-only creation, and no updates/deletions with no bypass; then rerun. See zerotier-plus/README.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Match the release tag to the source version
+        id: meta
+        shell: bash
+        run: |
+          source_sha=$(git rev-parse HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == push && "$source_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Checked out HEAD does not match the tag event SHA; refusing to build a different commit"
+            exit 1
+          fi
+          tag=$(sh zerotier-plus/release.sh --tag)
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" != "refs/tags/$tag" ]]; then
+            echo "::error::Expected tag $tag for zerotier-plus/version"
+            exit 1
+          fi
+          echo "asset=ztplus_${tag#ztplus-v}_hnd.tar.gz" >> "$GITHUB_OUTPUT"
+          echo "bundle=$tag-hnd-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Install cross-build and isolated test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential busybox-static \
+            file iproute2 iptables iputils-ping patch python3-venv python3-yaml qemu-user-static xz-utils
+          /usr/bin/python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --only-binary=:all: --require-hashes -r zerotier-plus/ci-requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          /usr/bin/python3 -B zerotier-plus/test_release.py
+          node --test zerotier-plus/test-ui.js
+
+      - name: Cross-compile pinned ZeroTier R2 and the ARM64 controller
+        run: |
+          work="$RUNNER_TEMP/r2"
+          JOBS=2 sh zerotier/build.sh "$work"
+          sh zerotier/verify.sh "$work/out/zerotier-one"
+          sh zerotier-plus/build.sh "$work"
+
+      - name: Test the package, upgrades, firewall and browser in isolation
+        working-directory: zerotier-plus
+        run: |
+          python3 -B test_package.py
+          py="$RUNNER_TEMP/venv/bin/python3"
+          sudo unshare -mnfp --mount-proc --kill-child "$py" -B test_plugin.py
+          sudo unshare -mnfp --mount-proc --kill-child sh -ec '
+            sysctl -qw net.ipv4.ip_forward=1
+            exec /usr/bin/python3 -B test_firewall.py'
+          sudo unshare -mnfp --mount-proc --kill-child "$py" -B test_browser.py
+
+      - name: Checksum the tested package
+        id: digest
+        working-directory: zerotier-plus/dist
+        env:
+          ASSET: ${{ steps.meta.outputs.asset }}
+        run: |
+          sh ../release.sh --check
+          sha256sum "$ASSET" > "$ASSET.sha256"
+          sha256sum -c "$ASSET.sha256"
+          echo "sha256=$(cut -d ' ' -f1 "$ASSET.sha256")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.meta.outputs.bundle }}
+          path: |
+            zerotier-plus/dist/${{ steps.meta.outputs.asset }}
+            zerotier-plus/dist/${{ steps.meta.outputs.asset }}.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: >-
+      github.repository == 'yufeiyohi/ac86u-plugins' && github.event_name == 'push' &&
+      github.event.created && startsWith(github.ref, 'refs/tags/ztplus-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.bundle }}
+          path: dist
+          digest-mismatch: error
+
+      - name: Create a new Release and verify both downloaded assets
+        shell: bash
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPECTED: ${{ needs.build.outputs.sha256 }}
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          [[ $tag =~ ^ztplus-v[0-9]+\.[0-9]+\.[0-9]+$ && $EXPECTED =~ ^[0-9a-f]{64}$ ]]
+          [[ $SOURCE_SHA =~ ^[0-9a-f]{40}$ && "$SOURCE_SHA" == "$GITHUB_SHA" ]]
+          check_tag() {
+            local remote_sha
+            remote_sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$tag" --jq .sha)
+            if [[ "$remote_sha" != "$SOURCE_SHA" ]]; then
+              echo "::error::Tag $tag no longer points to tested commit $SOURCE_SHA; inspect the tag rulesets and any existing Release before retrying"
+              exit 1
+            fi
+          }
+          version=${tag#ztplus-v}
+          asset=ztplus_${version}_hnd.tar.gz
+          printf '%s  %s\n' "$EXPECTED" "$asset" | cmp - "$asset.sha256"
+          sha256sum -c "$asset.sha256"
+          check_tag
+          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "$tag" <<< "$existing"; then
+            echo "::error::Release $tag already exists; refusing to overwrite it"
+            exit 1
+          fi
+          notes=$(printf '华硕 RT-AC86U / Koolcenter HND。备份后，在软件中心 → 离线安装中选择 `%s`，无需解压。请勿选择 Source code。\n\nSHA256：`%s`\n\n[安装和升级说明](%s/%s/tree/%s/zerotier-plus)' "$asset" "$EXPECTED" "$GITHUB_SERVER_URL" "$GH_REPO" "$SOURCE_SHA")
+          check_tag
+          gh release create "$tag" --target "$SOURCE_SHA" --verify-tag --latest --generate-notes \
+            --title "ZeroTier Plus v$version · RT-AC86U HND" --notes "$notes" "$asset" "$asset.sha256"
+          gh release download "$tag" -D verify -p "$asset" -p "$asset.sha256"
+          cmp "$asset" "verify/$asset"
+          cmp "$asset.sha256" "verify/$asset.sha256"
+          (cd verify && sha256sum -c "$asset.sha256")
+          check_tag
+          gh release view "$tag" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
