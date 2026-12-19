@@ -1,0 +1,133 @@
+#!/bin/sh
+# AC86U ZeroTier repair v1.0. Run on the original LAN Mac, not on the router.
+# check: read only (default). recover: start only if down. install/rollback: files only.
+set -eu
+mode=${1:-check}
+case "$mode" in check|recover|install|rollback) ;; *) echo 'Usage: sh ac86u-zt.sh [check|recover|install|rollback]' >&2; exit 2;; esac
+exec ssh -T -i "$HOME/.ssh/id_rsa" -p 1022 -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=8 \
+    -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o ClearAllForwardings=yes \
+    @LOGIN@@@ROUTER@ "sh -s -- $mode" <<'__ZT_REMOTE__'
+@BASE@
+BACK=/jffs/.ac86u-zt-v1
+C=scripts/zerotier_config
+S=scripts/zerotier_status
+W=webs/Module_zerotier.asp
+FILES="$C $S $W"
+oldsum() {
+    case "$1" in
+        "$C") echo 54841ded165f0af914ba89b8315e9546;;
+        "$S") echo 91b3fa4072b14e908321999f615a6d33;;
+        "$W") echo 1ee5ae2a5d4695cf97bf3025e1246de1;;
+    esac
+}
+newsum() {
+    case "$1" in
+        "$C") echo @CONTROLSUM@;;
+        "$S") echo @STATUSSUM@;;
+        "$W") echo 4fa8388e2632584f6a57f8f0d80add55;;
+    esac
+}
+kind() {
+    if [ -L "$1/$2" ] || [ ! -f "$1/$2" ]; then echo unknown; return; fi
+    h=$(hash "$1/$2")
+    if [ "$h" = "$(oldsum "$2")" ]; then echo old
+    elif [ "$h" = "$(newsum "$2")" ]; then echo new
+    else echo unknown; fi
+}
+verify_set() {
+    for part in $FILES; do
+        [ "$(kind "$1" "$part")" = "$2" ] || { echo "校验不匹配：$1/$part（要求 $2）"; return 1; }
+    done
+}
+inspect() {
+    echo "model=$(nvram get productid) arch=$(uname -m) plugin=$(dbus get zerotier_version) enable=$(dbus get zerotier_enable) nat_preference=$(dbus get zerotier_nat)"
+    echo "bin=$(hash "$BIN") port=$(readval "$PORT")"
+    for part in $FILES; do echo "$part: $(kind "$K" "$part")"; done
+    for entry in S96zerotier.sh N96zerotier.sh; do echo "$entry: $(hash "$K/init.d/$entry")"; done
+    if ready; then echo 'preflight=OK'; else echo 'preflight=BLOCKED'; fi
+    summary | sed 's/@@@@@@/ | /g;s/@@/ | /g'
+    if probe && info; then
+        ztcli listnetworks | awk '$1==200 && $3!="<nwid>" {print "network:",$4,$6,$7,$8,$9}'
+        ztcli listpeers | awk '$NF=="MOON" || $NF=="PLANET" {print $NF,"latency_ms=" $5}'
+        awk '/^(VmPeak|VmRSS|VmData|Threads):/{print}' "/proc/$PID/status"
+        awk '/Max stack size/{print "process stack:",$4,$6}' "/proc/$PID/limits"
+    fi
+    awk '/^(MemAvailable|SwapFree|CommitLimit|Committed_AS):/{print}' /proc/meminfo
+    echo "overcommit=$(readval /proc/sys/vm/overcommit_memory) shell_stack_kb=$(ulimit -s)"
+    if [ -f /tmp/syslog.log ]; then awk '/Comm: zerotier-one/{crash=$1" "$2" "$3} END {if (crash) print "latest kernel record:",crash}' /tmp/syslog.log; fi
+    if [ -f /tmp/.ac86u-zt-stderr/last ] && grep -q bad_alloc /tmp/.ac86u-zt-stderr/last; then echo 'last_launch=bad_alloc'; fi
+    if [ "$(kind "$K" "$S")" = new ]; then
+        result=$(curl -fsS -m 6 -H 'Content-Type: application/json' -d "{\"id\":$$,\"method\":\"zerotier_status\",\"params\":[],\"fields\":\"\"}" http://127.0.0.1/_api/ </dev/null 2>/dev/null) || result=
+        case "$result" in *'@@'*'@@'*'@@'*'@@'*'@@'*) echo 'web_status=reply_received';; *) echo 'web_status=unverified (请从登录后的插件页核对)';; esac
+    fi
+    df -k /jffs
+}
+prepare() {
+    if [ -L "$BACK" ]; then return 1; fi
+    if [ ! -d "$BACK" ]; then
+        mkdir -m 700 "$BACK" && mkdir -p "$BACK/old/scripts" "$BACK/old/webs" "$BACK/new/scripts" "$BACK/new/webs" || return 1
+        for part in $FILES; do cp -p "$K/$part" "$BACK/old/$part" || return 1; done
+    fi
+    verify_set "$BACK/old" old || return 1
+    cat >"$BACK/new/$C" <<'__ZT_CONFIG__'
+@CONTROL@
+__ZT_CONFIG__
+    cat >"$BACK/new/$S" <<'__ZT_STATUS__'
+@STATUS@
+__ZT_STATUS__
+    cat >"$BACK/ui.sed" <<'__ZT_UI__'
+@UI@
+__ZT_UI__
+    sed -f "$BACK/ui.sed" "$BACK/old/$W" >"$BACK/new/$W" || return 1
+    chmod 755 "$BACK/new/$C" "$BACK/new/$S" && chmod 644 "$BACK/new/$W" || return 1
+    sh -n "$BACK/new/$C" && sh -n "$BACK/new/$S" && verify_set "$BACK/new" new
+}
+# Stage on JFFS, not /tmp, so each rename is on the same filesystem.
+publish() {
+    for part in $FILES; do
+        current=$(kind "$K" "$part")
+        [ "$current" != unknown ] || return 1
+        if [ "$current" != "$1" ]; then
+            cp -p "$BACK/$1/$part" "$BACK/next" && [ "$(hash "$BACK/next")" = "$(hash "$BACK/$1/$part")" ] && mv -f "$BACK/next" "$K/$part" || return 1
+        fi
+    done
+    verify_set "$K" "$1"
+}
+main() {
+    [ "$(nvram get productid)" = RT-AC86U ] && [ "$(uname -m)" = aarch64 ] || { echo '非目标机型。'; return 1; }
+    if [ "$1" = check ]; then inspect; return 0; fi
+    case "${SSH_CONNECTION-}" in '@LAN_PREFIX@'*' @ROUTER@ 1022') ;; *) echo '仅允许从路由器本地 LAN 的 Mac 执行变更。'; return 1;; esac
+    [ "$(readlink -f "$K")" = /jffs/.koolshare ] || { echo '安装目录不匹配。'; return 1; }
+    [ "$(dbus get zerotier_version)" = 1.5.2 ] && [ "$(dbus get softcenter_module_zerotier_version)" = 1.5.2 ] || { echo '仅适用指定版本的插件 1.5.2。'; return 1; }
+    claim || return 1
+    for part in $FILES; do [ "$(kind "$K" "$part")" != unknown ] || { echo "文件已变化：$part。拒绝覆盖。"; return 1; }; done
+    [ ! -L "$BACK" ] || return 1
+    case "$1" in
+        recover)
+            echo '仅尝试启动，不改变开关、插件文件或防火墙。'
+            launch || return 1
+            sleep 4; probe && info || { echo '复查失败。'; return 1; }; inspect ;;
+        install)
+            ready || return 1
+            for entry in S96zerotier.sh N96zerotier.sh; do
+                [ "$(hash "$K/init.d/$entry")" = 3f6dad6a993be523b5ef51b96785d79e ] || { echo "启动入口已变化：$entry"; return 1; }
+            done
+            if verify_set "$K" new >/dev/null; then verify_set "$BACK/old" old || return 1; echo '已安装，未重复写入。'; return 0; fi
+            verify_set "$K" old || { echo '发现部分安装，请先 rollback。'; return 1; }
+            space=$(df -k /jffs | awk '$NF=="/jffs" && $(NF-2)~/^[0-9]+$/ {print $(NF-2)}')
+            [ "${space:-0}" -ge 1024 ] || { echo 'JFFS 可用空间不足 1 MiB。'; return 1; }
+            prepare || { echo '准备或校验失败，未替换插件。'; return 1; }
+            if ! publish new; then
+                echo '替换失败，正在恢复原件。'
+                publish old && echo '原件已恢复。' || echo '恢复不完整，请保留备份并执行 rollback。'
+                return 1
+            fi
+            echo "三个文件已安装并校验。备份：$BACK/old；未启停服务。开关=$(dbus get zerotier_enable)" ;;
+        rollback)
+            verify_set "$BACK/old" old && publish old || { echo '回滚失败，请保留备份。'; return 1; }
+            echo '三个原文件已恢复并校验。未启停服务，未更改开关。' ;;
+        *) return 2;;
+    esac
+}
+main "$1"
+__ZT_REMOTE__
