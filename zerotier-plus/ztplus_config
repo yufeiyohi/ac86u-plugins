@@ -1,0 +1,17 @@
+#!/bin/sh
+# Koolcenter httpdb: numeric callback and exactly one command. Never expose
+# install, core-update, boot hooks, paths or arbitrary arguments to the page.
+set -eu
+export PATH=/koolshare/bin:/koolshare/scripts:/usr/sbin:/usr/bin:/sbin:/bin
+[ "$#" = 2 ] && [ "${#1}" -le 9 ] && [ "${#2}" -le 64 ] || exit 2
+case $1 in ''|0*|*[!0-9]*) exit 2;; esac
+case $2 in *[!0-9a-z:]*) exit 2;; esac
+case $2 in
+    status|start|stop|restart|boot:[01]|guard:[01]|resetguard|migrate|backup|restore|planetreset|\
+    join:*|leave:*|orbit:*|deorbit:*|lan:*|planet:*|moon:*) ;;
+    *) exit 2;;
+esac
+rc=0
+result=$(/koolshare/ztplus/ctl "$2") || rc=1
+curl -fsS -m 4 -X POST --data-binary "$result" "http://127.0.0.1:3030/_resp/$1" </dev/null >/dev/null
+exit "$rc"
