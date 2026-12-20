@@ -1,9 +1,14 @@
 name: ZeroTier Plus · RT-AC86U HND
+run-name: >-
+  ${{ github.event_name == 'pull_request'
+  && format('ztplus PR #{0} -> {1}', github.event.pull_request.number, github.base_ref)
+  || format('ZeroTier Plus {0} · {1}', github.event_name, github.ref_name) }}
 
 on:
   pull_request:
     paths:
       - '.github/workflows/ztplus.yml'
+      - '.github/workflows/ztplus-auto-tag.yml'
       - 'zerotier-plus/**'
   workflow_dispatch:
   push:
@@ -28,7 +33,7 @@ jobs:
           REF_PROTECTED: ${{ github.ref_protected }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && "$REF_PROTECTED" != true ]]; then
-            echo "::error::Release tag is unprotected. Ask an administrator to enable separate ztplus-v* tag rulesets: maintainer-only creation, and no updates/deletions with no bypass; then rerun. See zerotier-plus/README.md."
+            echo "::error::Release tag is unprotected. Enable separate ztplus-v* tag rulesets: creation by admins and deploy keys only, and no updates/deletions with no bypass; then rerun. See zerotier-plus/README.md."
             exit 1
           fi
 
@@ -95,7 +100,10 @@ jobs:
           sha256sum -c "$ASSET.sha256"
           echo "sha256=$(cut -d ' ' -f1 "$ASSET.sha256")" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: >-
+          ${{ github.event_name == 'pull_request' && format('Upload tested artifact for ztplus PR #{0} -> {1}',
+          github.event.pull_request.number, github.base_ref) || '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.meta.outputs.bundle }}
           path: |
