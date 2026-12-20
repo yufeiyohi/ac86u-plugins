@@ -8,7 +8,7 @@ import tarfile
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).resolve().parent
-ZT = HERE.parent/'zerotier'
+ZT = HERE/'core'
 
 
 def icon():
