@@ -53,7 +53,7 @@
 <div id="app" skin="ASUSWRT">
 <main id="ztplus">
 <header class="head">
-  <div><div class="muted">KOOLCENTER · ASUS HND / RT-AC86U</div><h1>ZeroTier Plus <span class="badge">v0.1.2</span></h1></div>
+  <div><div class="muted">KOOLCENTER · ASUS HND / RT-AC86U</div><h1>ZeroTier Plus <span class="badge">v0.1.3</span></h1></div>
   <div class="row"><a id="ztpBack" href="/Module_Softcenter.asp">← 返回软件中心</a><button id="refresh">刷新状态</button></div>
 </header>
 <div id="result" class="result" role="status" aria-live="polite">正在读取状态…</div><p id="freshness" class="muted"></p><p id="warnings" class="notice" hidden></p>
