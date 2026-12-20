@@ -1,6 +1,11 @@
 #pragma once
 #include "config.hpp"
 #include "diagnostics.hpp"
+#include <charconv>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <set>
+#include <sys/sysmacros.h>
 
 bool legacy() {
     string state=run({"dbus","get","zerotier_enable"});
@@ -37,7 +42,45 @@ pid_t owned() {
     }
     return found;
 }
+// R2 binds individual interface addresses. Enumerate them rather than probing
+// bind(), which can succeed for remote addresses with ip_nonlocal_bind enabled.
+bool nonlocalUdp4(const string &local) {
+    if (local.size()!=13 || local.compare(8,5,":2709")!=0 || local.find_first_not_of("0123456789ABCDEF")!=8) return false;
+    // /proc/net/udp prints the raw network-order word in host byte order.
+    in_addr_t target{};
+    const char *end=local.data()+8;
+    auto parsed=std::from_chars(local.data(),end,target,16);
+    if (parsed.ec!=std::errc{} || parsed.ptr!=end) return false;
+    unsigned first=ntohl(target)>>24;
+    if (!first || first==127 || first>=224) return false;
+
+    ifaddrs *interfaces=nullptr;
+    if (getifaddrs(&interfaces)!=0 || !interfaces) return false;
+    const auto ipv4=[](const sockaddr *addr) { return reinterpret_cast<const sockaddr_in*>(addr)->sin_addr.s_addr; };
+    bool remote=true;
+    for (auto *ifa=interfaces;ifa;ifa=ifa->ifa_next) {
+        if (!ifa->ifa_addr || ifa->ifa_addr->sa_family!=AF_INET) continue;
+        in_addr_t address=ipv4(ifa->ifa_addr);
+        if (target==address) { remote=false; break; }
+        if (!(ifa->ifa_flags&IFF_BROADCAST)) continue;
+        const auto *broadcast=ifa->ifa_broadaddr, *mask=ifa->ifa_netmask;
+        if ((broadcast && (broadcast->sa_family!=AF_INET || ipv4(broadcast)==target)) ||
+            !mask || mask->sa_family!=AF_INET) { remote=false; break; }
+        // Also protect subnet broadcasts the kernel may route implicitly.
+        in_addr_t bits=ipv4(mask);
+        if (ntohl(~bits)>1 && (target==(address&bits) || target==(address|~bits))) { remote=false; break; }
+    }
+    freeifaddrs(interfaces);
+    if (!remote) return false;
+
+    // A local route can cover addresses not assigned to any interface.
+    const in_addr ip{target};
+    char address[INET_ADDRSTRLEN];
+    if (!inet_ntop(AF_INET,&ip,address,sizeof(address))) return false;
+    return run({"ip","-4","route","show","table","local","match",string(address)+"/32"},2).empty();
+}
 void portsFree() {
+    std::set<string> nonlocal;
     for (string file:{"tcp","tcp6","udp","udp6"}) {
         std::ifstream in("/proc/net/"+file);
         if (!in && file.back()=='6') continue;
@@ -47,8 +90,12 @@ void portsFree() {
             std::istringstream row(line);
             string index,local,remote,state;
             if (!(row>>index>>local>>remote>>state)) continue;
-            if (local.size()>=5 && local.substr(local.size()-5)==":2709")
-                require(file[0]=='t' && state=="06","9993 端口已被占用");
+            if (local.size()<5 || local.substr(local.size()-5)!=":2709") continue;
+            if (file=="udp" && (nonlocal.count(local) || nonlocalUdp4(local))) {
+                nonlocal.insert(local);
+                continue;
+            }
+            require(file[0]=='t' && state=="06","9993 端口已被占用");
         }
     }
 }
@@ -80,14 +127,58 @@ void stopNode() {
     for (int i=0;i<80 && alive(pid);++i) usleep(100000);
     require(!alive(pid),"停止超时，未强制终止");
 }
+bool tunReady() {
+    struct TunFd {
+        int value;
+        ~TunFd() { if (value>=0) close(value); }
+    };
+    const TunFd dir{open("/dev/net",O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC)};
+    if (dir.value<0) {
+        const int error=errno;
+        require(error==ENOENT,"无法打开 TUN 设备目录，拒绝操作");
+        return false;
+    }
+    struct stat st{};
+    if (fstatat(dir.value,"tun",&st,AT_SYMLINK_NOFOLLOW)<0) {
+        const int error=errno;
+        require(error==ENOENT,"无法检查 TUN 设备");
+        return false;
+    }
+    const auto isTun=[](const struct stat &s) { return S_ISCHR(s.st_mode) && s.st_rdev==makedev(10,200); };
+    require(isTun(st),"TUN 设备类型或编号异常，拒绝操作");
+    // Opening the control device does not create an interface (no TUNSETIFF).
+    const TunFd fd{openat(dir.value,"tun",O_RDWR|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK)};
+    if (fd.value<0) {
+        const int error=errno;
+        require(error==ENODEV || error==ENXIO || error==ENOENT,"无法打开 TUN 设备，请检查权限");
+        return false;
+    }
+    struct stat opened{};
+    require(fstat(fd.value,&opened)==0 && isTun(opened) && opened.st_dev==st.st_dev && opened.st_ino==st.st_ino,
+            "无法核验已打开的 TUN 设备，拒绝操作");
+    return true;
+}
+void ensureTun() {
+    if (tunReady()) return;
+    try { run({"/sbin/modprobe","tun"},2); }
+    catch (const Error &) {
+        // A concurrent firmware service may have loaded the same driver.
+        require(tunReady(),"加载 TUN 驱动失败，请检查固件的 modprobe 和 tun.ko");
+        return;
+    }
+    for (int i=0;i<10;++i) {
+        if (tunReady()) return;
+        usleep(50000);
+    }
+    require(tunReady(),"加载后 TUN 设备仍不可用，请检查 /dev/net/tun (10:200)");
+}
 void launch() {
     noLegacy();
     checkCore();
     if (owned()) { info(); return; }
     checkHome(home);
-    struct stat st{};
-    require(stat("/dev/net/tun",&st)==0 && S_ISCHR(st.st_mode),"请先核对 TUN 设备");
     portsFree();
+    ensureTun();
     // Start in the foreground of a detached session. The executable and exact
     // argument vector remain visible to the ownership check even if the API fails.
     pid_t child=fork();

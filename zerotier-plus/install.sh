@@ -59,6 +59,8 @@ upgrade() {
             previous=0.1.0; old_web=4fdcb118209da01ff84618a03fa1ab2af4b18b02d832073284758051eeeb4f1b;;
         c0955aa6fe2b23952e3eeb8cd98a97ef9204c2503e90091494543594aea7468a)
             previous=0.1.1; old_web=048c8920b8b0da98ce9789764207ae9bd1628448596747c86ef4f76ced0a0ae1;;
+        62a7df3e3103537985208aed696f66f4f259651fb9a9055fe93a0f45db05ee6f)
+            previous=0.1.2; old_web=f83a222fa4c3556d360e368badb8e63b12238d676e02a258d49d1848ac78b203;;
         @CTL@) previous=@VERSION@; old_web=@WEB@;;
         *) fail '未知管理程序版本，拒绝覆盖';;
     esac

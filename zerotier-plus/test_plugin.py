@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import socket
 import subprocess as sp
 import tarfile
 import tempfile
@@ -222,6 +223,8 @@ int main(int n,char **v){return n!=3 || flock(atoi(v[2]), LOCK_EX|LOCK_NB)!=0;}
                      '4fdcb118209da01ff84618a03fa1ab2af4b18b02d832073284758051eeeb4f1b'),
             '0.1.1':('c0955aa6fe2b23952e3eeb8cd98a97ef9204c2503e90091494543594aea7468a',
                      '048c8920b8b0da98ce9789764207ae9bd1628448596747c86ef4f76ced0a0ae1'),
+            '0.1.2':('62a7df3e3103537985208aed696f66f4f259651fb9a9055fe93a0f45db05ee6f',
+                     'f83a222fa4c3556d360e368badb8e63b12238d676e02a258d49d1848ac78b203'),
         }
         for path,digest in zip((self.control,self.page),digests[previous]):
             path.write_bytes(path.read_bytes()+b'\n# previous build\n')
@@ -242,6 +245,9 @@ int main(int n,char **v){return n!=3 || flock(atoi(v[2]), LOCK_EX|LOCK_NB)!=0;}
 
     def test_offline_upgrade_from_011(self):
         self.check_upgrade('0.1.1')
+
+    def test_offline_upgrade_from_012(self):
+        self.check_upgrade('0.1.2')
 
     def check_upgrade(self,previous):
         self.upgrade_fixture(previous)
@@ -418,8 +424,108 @@ int main(int n,char **v){return n!=3 || flock(atoi(v[2]), LOCK_EX|LOCK_NB)!=0;}
         self.ctl('tick',False);s=self.ctl('status');self.assertFalse(s['running'] or s['wanted'])
         self.assertTrue(s['legacy'])
 
+    def hide_tun(self, outcome='mv /dev/parked /dev/net'):
+        # Hide only this chroot's bind mount. Never invoke the host's module loader.
+        dev=self.root/'dev'; parked=dev/'parked'; net=dev/'net'
+        net.rename(parked)
+        def restore():
+            if parked.exists(): parked.rename(net)
+        self.addCleanup(restore)
+        loader=self.root/'sbin/modprobe'; loader.parent.mkdir(exist_ok=True)
+        loader.write_text('#!/bin/sh\n[ "$#" = 1 ] && [ "$1" = tun ] || exit 2\n'
+                          'echo tun >> /loads\n'+outcome+'\n')
+        loader.chmod(0o755)
+        self.addCleanup(loader.unlink)
+        log=self.root/'loads';self.addCleanup(log.unlink,missing_ok=True)
+        return log
+
+    def test_tun_manual_and_idempotent(self):
+        self.install();log=self.hide_tun()
+        self.ctl('status');self.ctl('tick');self.call(BOOT,'start')
+        self.assertFalse(log.exists())  # boot disabled, no run requested
+        self.ctl('start');s=self.ctl('status');self.assertTrue(s['api'])
+        self.ctl('start');self.assertEqual(self.ctl('status')['pid'],s['pid'])
+        self.ctl('stop');self.ctl('start');self.assertEqual(log.read_text(),'tun\n')
+
+    def test_tun_boot_and_guard(self):
+        self.install();self.ctl('boot:1');self.ctl('guard:1');log=self.hide_tun()
+        self.call(BOOT,'start');s=self.ctl('status');self.assertTrue(s['api'])
+        os.kill(s['pid'],signal.SIGTERM);time.sleep(2)
+        (self.root/'dev/net').rename(self.root/'dev/parked')
+        self.ctl('tick');s2=self.ctl('status');self.assertTrue(s2['api'])
+        self.assertNotEqual(s['pid'],s2['pid']);self.assertEqual(log.read_text(),'tun\ntun\n')
+
+    def test_tun_loader_failure(self):
+        self.install();log=self.hide_tun('exit 1')
+        reply=json.loads(self.call(CTL,'start',ok=False))
+        self.assertIn('TUN',reply['message']);self.assertEqual(log.read_text(),'tun\n')
+        s=self.ctl('status');self.assertFalse(s['running'] or s['wanted'] or (self.root/'job').exists())
+
+    def test_tun_loader_must_produce_device(self):
+        self.install();log=self.hide_tun('exit 0');self.ctl('start',False)
+        self.assertEqual(log.read_text(),'tun\n');self.assertFalse(self.ctl('status')['running'])
+
+    def test_tun_wrong_device_and_symlink(self):
+        self.install();log=self.hide_tun();net=self.root/'dev/net';net.mkdir()
+        self.addCleanup(net.rmdir);tun=net/'tun';tun.touch();self.addCleanup(tun.unlink,missing_ok=True)
+        self.ctl('start',False)
+        run('mount','--bind','/dev/null',tun)
+        try:self.ctl('start',False)
+        finally:run('umount',tun)
+        tun.unlink();tun.symlink_to('/dev/parked/tun');self.ctl('start',False)
+        self.assertFalse(log.exists() or self.ctl('status')['running'])
+
+    def test_nonlocal_udp_same_port(self):
+        self.check_nonlocal_udp()
+
+    def test_nonlocal_udp_with_namespace_freebind(self):
+        # Only the temporary network namespace is affected. A probe bind to a
+        # remote address now succeeds even without per-socket IP_FREEBIND.
+        key='net.ipv4.ip_nonlocal_bind'
+        previous=run('sysctl','-n',key)
+        self.addCleanup(run,'sysctl','-qw',key+'='+previous)
+        run('sysctl','-qw',key+'=1')
+        # A transparent proxy's policy table is not the kernel local table.
+        route=('local','default','dev','lo','table','100')
+        run('ip','route','add',*route)
+        self.addCleanup(run,'ip','route','del',*route)
+        self.check_nonlocal_udp()
+
+    def check_nonlocal_udp(self):
+        self.install()
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as peer:
+            peer.setsockopt(socket.IPPROTO_IP,getattr(socket,'IP_FREEBIND',15),1)
+            peer.bind(('198.51.100.5',9993))
+            self.ctl('start');self.assertTrue(self.ctl('status')['api'])
+            self.assertEqual(peer.getsockname(),('198.51.100.5',9993))
+            self.assertRegex(run('ss','-H','-lun','sport = :9993'),r'192\.0\.2\.1(?:%eth0)?:9993')
+
+    def test_route_only_local_udp_blocks_before_loading_tun(self):
+        self.install();log=self.hide_tun()
+        # A local route makes these addresses bindable without assigning them
+        # to any interface. Cover both a host route and a whole local prefix.
+        for prefix,address in [('198.51.100.9/32','198.51.100.9'),('203.0.113.0/24','203.0.113.4')]:
+            route=('local',prefix,'dev','lo','table','local')
+            run('ip','route','add',*route)
+            self.addCleanup(run,'ip','route','del',*route)
+            with self.subTest(prefix=prefix), socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as other:
+                other.bind((address,9993))
+                reply=json.loads(self.call(CTL,'start',ok=False))
+                self.assertIn('9993',reply['message'])
+                self.assertFalse(log.exists())
+
+    def test_local_ports_block_before_loading_tun(self):
+        self.install();log=self.hide_tun()
+        run('ip','addr','add','192.0.2.9/24','brd','+','dev','eth0')
+        self.addCleanup(run,'ip','addr','del','192.0.2.9/24','dev','eth0')
+        for address in ('0.0.0.0','127.0.0.2','192.0.2.1','192.0.2.9','192.0.2.255'):
+            with self.subTest(address=address), socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as other:
+                other.bind((address,9993));self.ctl('start',False)
+        with socket.socket() as other:
+            other.bind(('127.0.0.1',9993));other.listen();self.ctl('start',False)
+        self.assertFalse(log.exists())
+
     def test_port_tamper_and_wrong_pid(self):
-        import socket
         from contextlib import closing
         self.install()
         with closing(socket.socket(socket.AF_INET,socket.SOCK_DGRAM)) as other:
